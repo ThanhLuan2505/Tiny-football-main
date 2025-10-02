@@ -448,126 +448,88 @@ void showEndScreen(SDL_Renderer* renderer, TTF_Font* fontLarge,
 }
 
 
-GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge)
-{
-    SDL_Event event;
+GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge) {
     bool quit = false;
+    SDL_Event e;
     int selected = 0;
-    bool showInstructions = false; // Biến kiểm tra xem có hiển thị hướng dẫn hay không
+    GameMode gameMode = PLAYER_VS_PLAYER; // giá trị mặc định
 
-    while (!quit)
-    {
-        while (SDL_PollEvent(&event))
-        {
-            if (event.type == SDL_QUIT)
-            {
-                return PLAYER_VS_PLAYER;  // Exit game
+    // Các màu cố định
+    SDL_Color normalColor = {255, 255, 255, 255};     // trắng
+    SDL_Color highlightColor = {255, 215, 0, 255};    // vàng
+    SDL_Color titleColor = {220, 20, 60, 255};        // đỏ tươi
+
+    while (!quit) {
+        while (SDL_PollEvent(&e) != 0) {
+            if (e.type == SDL_QUIT) {
+                quit = true;
+                gameMode = PLAYER_VS_PLAYER; // fallback
+                return gameMode;
             }
-            else if (event.type == SDL_KEYDOWN)
-            {
-                switch (event.key.keysym.sym)
-                {
-                    case SDLK_UP:
-                        selected = (selected - 1 + 3) % 3; // Có 3 lựa chọn: Player vs Player, Player vs Computer, Instruction
-                        break;
-                    case SDLK_DOWN:
-                        selected = (selected + 1) % 3;
-                        break;
-                    case SDLK_RETURN:
-                        if (selected == 2)
-                        {
-                            showInstructions = !showInstructions; // Bật/tắt hướng dẫn
-                        }
-                        else
-                        {
-                            quit = true;
-                            fadeOut(renderer, 1000); // 1000ms = 1 giây
-                        }
-                        break;
+            if (e.type == SDL_KEYDOWN) {
+                if (e.key.keysym.sym == SDLK_UP) {
+                    selected = (selected - 1 + 3) % 3;
+                } else if (e.key.keysym.sym == SDLK_DOWN) {
+                    selected = (selected + 1) % 3;
+                } else if (e.key.keysym.sym == SDLK_RETURN) {
+                    if (selected == 0) gameMode = PLAYER_VS_PLAYER;
+                    else if (selected == 1) gameMode = PLAYER_VS_COMPUTER;
+                    else if (selected == 2) {
+                        // Instruction screen có thể thêm sau
+                    }
+                    quit = true;
                 }
             }
         }
 
-        // Xóa màn hình
-        SDL_SetRenderDrawColor(renderer, 113, 139, 91, 255); // Màu nền xanh lá
-        SDL_RenderClear(renderer);
+        // Vẽ nền gradient
+        for (int y = 0; y < WINDOW_HEIGHT; y++) {
+            Uint8 r = 25 - (25.0f * y / WINDOW_HEIGHT);  
+            Uint8 g = 25 - (25.0f * y / WINDOW_HEIGHT);  
+            Uint8 b = 112 - (48.0f * y / WINDOW_HEIGHT); 
+            SDL_SetRenderDrawColor(renderer, r, g, b, 255);
+            SDL_RenderDrawLine(renderer, 0, y, WINDOW_WIDTH, y);
+        }
 
-        // Màu văn bản
-        SDL_Color textColor = {255, 255, 255, 255};
-        SDL_Color selectedColor = {255, 255, 0, 255};
-
-        // Khung tên trò chơi (font lớn hơn)
-        SDL_Surface* titleSurface = TTF_RenderText_Solid(fontLarge, "KIM RI CHA - MOHAMMED SATIJ League", textColor);
-        SDL_Texture* titleTexture = SDL_CreateTextureFromSurface(renderer, titleSurface);
-
-        SDL_Rect titleRect = {WINDOW_WIDTH / 2 - titleSurface->w / 2, 100, titleSurface->w, titleSurface->h};
-        SDL_RenderCopy(renderer, titleTexture, NULL, &titleRect);
-
+        // --- Vẽ tiêu đề game ---
+        SDL_Surface* titleSurface = TTF_RenderText_Solid(fontLarge, "KIM RI CHA - MOHAMMED SATIJ League", titleColor);
+        SDL_Texture* titleTex = SDL_CreateTextureFromSurface(renderer, titleSurface);
+        SDL_Rect titleRect = {WINDOW_WIDTH/2 - titleSurface->w/2, 80, titleSurface->w, titleSurface->h};
         SDL_FreeSurface(titleSurface);
-        SDL_DestroyTexture(titleTexture);
+        SDL_RenderCopy(renderer, titleTex, NULL, &titleRect);
+        SDL_DestroyTexture(titleTex);
 
-        // Menu các chế độ chơi
-        SDL_Surface* text1 = nullptr;
-        if (selected == 0) {
-            text1 = TTF_RenderText_Solid(fontLarge, "Player vs Player", selectedColor);
-        } else {
-            text1 = TTF_RenderText_Solid(font, "Player vs Player", textColor);
-}
+        // --- Vẽ các menu items ---
+        const char* menuItems[3] = {"Player vs Player", "Player vs Computer", "Instruction"};
 
-        SDL_Surface* text2 = nullptr;
-        if (selected == 1) {
-            text2 = TTF_RenderText_Solid(fontLarge, "Player vs Computer", selectedColor);
-        } else {
-            text2 = TTF_RenderText_Solid(font, "Player vs Computer", textColor);
+        for (int i = 0; i < 3; i++) {
+            SDL_Surface* textSurface = nullptr;
+            SDL_Color color = normalColor;
+
+            if (selected == i) {
+                // Nhấp nháy vàng ↔ trắng
+                if ((SDL_GetTicks()/500) % 2 == 0) {
+                    color = highlightColor;
+                }
+                textSurface = TTF_RenderText_Solid(fontLarge, menuItems[i], color);
+            } else {
+                textSurface = TTF_RenderText_Solid(font, menuItems[i], color);
+            }
+
+            SDL_Texture* textTex = SDL_CreateTextureFromSurface(renderer, textSurface);
+            SDL_Rect textRect = {WINDOW_WIDTH/2 - textSurface->w/2, 200 + i*80, textSurface->w, textSurface->h};
+            SDL_FreeSurface(textSurface);
+            SDL_RenderCopy(renderer, textTex, NULL, &textRect);
+            SDL_DestroyTexture(textTex);
         }
 
-        SDL_Surface* instructionText = nullptr;
-        if (selected == 2) {
-            instructionText = TTF_RenderText_Solid(fontLarge, "Instruction", selectedColor);
-        } else {
-            instructionText = TTF_RenderText_Solid(font, "Instruction", textColor);
-        }
-
-
-
-        SDL_Texture* text1Texture = SDL_CreateTextureFromSurface(renderer, text1);
-        SDL_Texture* text2Texture = SDL_CreateTextureFromSurface(renderer, text2);
-        SDL_Texture* instructionTexture = SDL_CreateTextureFromSurface(renderer, instructionText);
-
-        SDL_Rect text1Rect = {WINDOW_WIDTH / 2 - text1->w / 2, WINDOW_HEIGHT / 2 - 50, text1->w, text1->h};
-        SDL_Rect text2Rect = {WINDOW_WIDTH / 2 - text2->w / 2, WINDOW_HEIGHT / 2 + 50, text2->w, text2->h};
-        SDL_Rect instructionRect = {WINDOW_WIDTH / 2 - instructionText->w / 2, WINDOW_HEIGHT / 2 + 150, instructionText->w, instructionText->h};
-
-        SDL_RenderCopy(renderer, text1Texture, NULL, &text1Rect);
-        SDL_RenderCopy(renderer, text2Texture, NULL, &text2Rect);
-        SDL_RenderCopy(renderer, instructionTexture, NULL, &instructionRect);
-
-        SDL_FreeSurface(text1);
-        SDL_FreeSurface(text2);
-        SDL_FreeSurface(instructionText);
-        SDL_DestroyTexture(text1Texture);
-        SDL_DestroyTexture(text2Texture);
-        SDL_DestroyTexture(instructionTexture);
-
-        // Kiểm tra xem có hiển thị hướng dẫn hay không
-        if (showInstructions)
-        {
-            SDL_Surface* instructionSurface = TTF_RenderText_Solid(font, "Use WASD to move, X to boost speed, Z to deflect the ball, C to freeze the computer", textColor);
-            SDL_Texture* instructionTexture = SDL_CreateTextureFromSurface(renderer, instructionSurface);
-
-            SDL_Rect instructionDisplayRect = {WINDOW_WIDTH / 2 - instructionSurface->w / 2, WINDOW_HEIGHT / 2 + 250, instructionSurface->w, instructionSurface->h};
-            SDL_RenderCopy(renderer, instructionTexture, NULL, &instructionDisplayRect);
-
-            SDL_FreeSurface(instructionSurface);
-            SDL_DestroyTexture(instructionTexture);
-        }
-
-        // Hiển thị mọi thứ
         SDL_RenderPresent(renderer);
+        SDL_Delay(16);
     }
 
-    return (selected == 0) ? PLAYER_VS_PLAYER : PLAYER_VS_COMPUTER;
+    return gameMode;
 }
+
 
 void spawnPowerUp(PowerUp &p) {
     p.x = FIELD_X + PLAYER_RADIUS + rand() % (FIELD_WIDTH - 2*PLAYER_RADIUS);
@@ -935,15 +897,15 @@ SDL_DestroyTexture(text);
             string message;
             if (player1Score > player2Score)
             {
-                message = "Player 1 wins!";
+                message = "Player 1 - SATIJ wins!";
             }
             else if (player2Score > player1Score)
             {
-                message = (gameMode == PLAYER_VS_PLAYER) ? "Player 2 wins!" : "Computer wins!";
+                message = (gameMode == PLAYER_VS_PLAYER) ? "Player 2 - KIM wins!" : "Computer - KIM wins!";
             }
             else
             {
-                message = "It's a draw!";
+                message = "It's a draw! - Let's enjoy football!";
             }
 
             // Hiển thị kết quả
