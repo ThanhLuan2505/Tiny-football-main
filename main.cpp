@@ -33,6 +33,8 @@ SDL_Rect goal2 = {FIELD_X + FIELD_WIDTH - GOAL_WIDTH + 20, FIELD_Y + GOAL_Y, GOA
 Uint32 frameStart;
 int frameTime;
 
+
+
 struct Player
 {
     int x, y;
@@ -43,8 +45,15 @@ struct Player
     bool timestop ;             // kiem tra co dung bot lai chua
     Uint32 boostStartTime;     // Thời gian bắt đầu tăng tốc
     Uint32 stopStartTime;
-    // int stamina = 100;
+    Uint32 boostCooldown; // thời gian chờ sau khi boost
 
+};
+
+struct PowerUp {
+    int x, y;
+    bool active;
+    Uint32 spawnTime;
+    int duration; // tồn tại bao lâu
 };
 
 
@@ -60,19 +69,22 @@ void movePlayer1(Player &player, Player &otherPlayer, const Uint8 *keys)
     int newY = player.y;
 
     // Kiểm tra nếu phím X được nhấn để tăng tốc
-    if (keys[SDL_SCANCODE_X] && !player.boosted) 
+    if (keys[SDL_SCANCODE_X] && !player.boosted && SDL_GetTicks() > player.boostCooldown) 
     {
-        player.speed *= 2;  // Tăng gấp đôi tốc độ
+        player.speed *= 2;
         player.boosted = true;
-        player.boostStartTime = SDL_GetTicks();  // Ghi lại thời gian bắt đầu tăng tốc
+        player.boostStartTime = SDL_GetTicks();
     }
 
-    // Nếu đã tăng tốc, kiểm tra xem thời gian tăng tốc có vượt quá 10 giây không
-    if (player.boosted && SDL_GetTicks() - player.boostStartTime > 10000) 
+
+    // Nếu đã tăng tốc, kiểm tra xem thời gian tăng tốc có vượt quá 5 giây không
+    if (player.boosted && SDL_GetTicks() - player.boostStartTime > 5000) 
     {
-        player.speed /= 2;  // Trả về tốc độ bình thường
-        player.boosted = false;  // Đánh dấu đã sử dụng tăng tốc xong
+        player.speed /= 2;
+        player.boosted = false;
+        player.boostCooldown = SDL_GetTicks() + 5000; // chờ 5 giây mới được boost lại
     }
+
 
     if (keys[SDL_SCANCODE_W] && player.y - player.speed >= FIELD_Y + PLAYER_RADIUS - 30) newY -= player.speed;
     if (keys[SDL_SCANCODE_S] && player.y + player.speed <= FIELD_Y + FIELD_HEIGHT - PLAYER_RADIUS + 30) newY += player.speed;
@@ -96,20 +108,21 @@ void movePlayer2(Player &player, Player &otherPlayer, const Uint8 *keys)
     int newY = player.y;
 
     // Kiểm tra nếu phím X được nhấn để tăng tốc
-    if (keys[SDL_SCANCODE_RSHIFT] && !player.boosted) 
+    if (keys[SDL_SCANCODE_RSHIFT] && !player.boosted && SDL_GetTicks() > player.boostCooldown) 
     {
-        player.speed *= 2;  // Tăng gấp đôi tốc độ
+        player.speed *= 2;
         player.boosted = true;
-        player.boostStartTime = SDL_GetTicks();  // Ghi lại thời gian bắt đầu tăng tốc
+        player.boostStartTime = SDL_GetTicks();
     }
 
-    // Nếu đã tăng tốc, kiểm tra xem thời gian tăng tốc có vượt quá 10 giây không
-    if (player.boosted && SDL_GetTicks() - player.boostStartTime > 10000 ) 
+
+    // Nếu đã tăng tốc, kiểm tra xem thời gian tăng tốc có vượt quá 5 giây không
+    if (player.boosted && SDL_GetTicks() - player.boostStartTime > 5000) 
     {
-        player.speed /= 2;  // Trả về tốc độ bình thường
-        player.boosted = false;  // Đánh dấu đã sử dụng tăng tốc xong
+        player.speed /= 2;
+        player.boosted = false;
+        player.boostCooldown = SDL_GetTicks() + 5000; // chờ 5 giây mới được boost lại
     }
-   
 
     if (keys[SDL_SCANCODE_UP] && player.y - player.speed >= FIELD_Y + PLAYER_RADIUS - 30) newY -= player.speed;
     if (keys[SDL_SCANCODE_DOWN] && player.y + player.speed <= FIELD_Y + FIELD_HEIGHT - PLAYER_RADIUS + 30) newY += player.speed;
@@ -171,6 +184,28 @@ void moveBall(Player &ball) {
 
     ball.speed *= 0.94f;
     if (ball.speed < 0.08f) ball.speed = 0;
+}
+
+void fadeOut(SDL_Renderer* renderer, int duration) {
+    Uint32 start = SDL_GetTicks();
+    Uint32 now;
+
+    while (true) {
+        now = SDL_GetTicks();
+        Uint32 elapsed = now - start;
+
+        if (elapsed > (Uint32)duration) break;
+
+        // Alpha từ 0 → 255 theo thời gian
+        int alpha = (int)(255.0f * elapsed / duration);
+
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, alpha);
+        SDL_RenderFillRect(renderer, NULL);
+        SDL_RenderPresent(renderer);
+
+        SDL_Delay(16); // ~60fps
+    }
 }
 
 
@@ -307,6 +342,12 @@ void moveComputer(Player &computer, Player &ball, const Uint8 *keys)
 
 void drawPlayer(SDL_Renderer *renderer, Player &player)
 {
+    // Nếu đang boost → vẽ viền vàng
+    if (player.boosted) {
+        SDL_SetRenderDrawColor(renderer, 255, 215, 0, 200); // vàng gold
+        drawCircle(renderer, player.x, player.y, PLAYER_RADIUS + 6);
+    }
+
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     drawCircle(renderer, player.x, player.y, PLAYER_RADIUS + 3);
 
@@ -314,13 +355,46 @@ void drawPlayer(SDL_Renderer *renderer, Player &player)
     drawCircle(renderer, player.x, player.y, PLAYER_RADIUS);
 }
 
+
 // ================= Thêm hiệu ứng bóng đổ =================
 void drawBallWithShadow(SDL_Renderer *renderer, Player &ball) {
+    // Đổ bóng dưới chân bóng
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 100);
     drawCircle(renderer, ball.x + 3, ball.y + 3, PLAYER_RADIUS);
-    SDL_SetRenderDrawColor(renderer, ball.color.r, ball.color.g, ball.color.b, ball.color.a);
+
+    // Nếu bóng đang di chuyển nhanh -> vẽ bóng mờ phía sau (motion trail)
+    if (abs(ball.dx) + abs(ball.dy) > 5) {
+        SDL_SetRenderDrawColor(renderer, 200, 200, 200, 100);
+        drawCircle(renderer, ball.x - ball.dx * 2, ball.y - ball.dy * 2, PLAYER_RADIUS);
+    }
+
+    // Bóng nền trắng
+    SDL_SetRenderDrawColor(renderer, 240, 240, 240, 255);
     drawCircle(renderer, ball.x, ball.y, PLAYER_RADIUS);
+
+    // Viền đen quanh bóng
+    SDL_SetRenderDrawColor(renderer, 30, 30, 30, 255);
+    for (int r = PLAYER_RADIUS-1; r <= PLAYER_RADIUS; r++) {
+        for (int w = -r; w <= r; w++) {
+            for (int h = -r; h <= r; h++) {
+                if (w*w + h*h <= r*r && w*w + h*h >= (r-1)*(r-1)) {
+                    SDL_RenderDrawPoint(renderer, ball.x + w, ball.y + h);
+                }
+            }
+        }
+    }
+
+    // Họa tiết đen đơn giản trên mặt bóng
+    SDL_SetRenderDrawColor(renderer, 30, 30, 30, 255);
+    drawCircle(renderer, ball.x, ball.y, PLAYER_RADIUS/3); // tâm bóng
+
+    drawCircle(renderer, ball.x - PLAYER_RADIUS/2, ball.y, PLAYER_RADIUS/4);
+    drawCircle(renderer, ball.x + PLAYER_RADIUS/2, ball.y, PLAYER_RADIUS/4);
+    drawCircle(renderer, ball.x, ball.y - PLAYER_RADIUS/2, PLAYER_RADIUS/4);
+    drawCircle(renderer, ball.x, ball.y + PLAYER_RADIUS/2, PLAYER_RADIUS/4);
 }
+
+
 
 bool checkGoal(SDL_Rect &goal, Player &ball) 
 {
@@ -333,6 +407,46 @@ bool checkGoal(SDL_Rect &goal, Player &ball)
     }
     return false;
 }
+
+void showEndScreen(SDL_Renderer* renderer, TTF_Font* fontLarge,
+                   int player1Score, int player2Score, GameMode gameMode) {
+    bool endRunning = true;
+    SDL_Event event;
+    std::string message;
+
+    if (player1Score > player2Score) message = "Player 1 Wins!";
+    else if (player2Score > player1Score) {
+        message = (gameMode == PLAYER_VS_PLAYER) ? "Player 2 Wins!" : "Computer Wins!";
+    } else message = "It's a Draw!";
+
+    while (endRunning) {
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT) endRunning = false;
+            if (event.type == SDL_KEYDOWN) {
+                if (event.key.keysym.sym == SDLK_q) endRunning = false;
+                // bạn có thể thêm: R = replay, M = back to menu
+            }
+        }
+
+        // Nền màu
+        SDL_SetRenderDrawColor(renderer, 50, 50, 50, 255);
+        SDL_RenderClear(renderer);
+
+        // Hiển thị kết quả
+        SDL_Color textColor = {255, 255, 0, 255};
+        SDL_Surface* surface = TTF_RenderText_Solid(fontLarge, message.c_str(), textColor);
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_Rect rect = {WINDOW_WIDTH/2 - surface->w/2, WINDOW_HEIGHT/2 - surface->h/2,
+                         surface->w, surface->h};
+        SDL_FreeSurface(surface);
+        SDL_RenderCopy(renderer, tex, NULL, &rect);
+        SDL_DestroyTexture(tex);
+
+        SDL_RenderPresent(renderer);
+        SDL_Delay(16);
+    }
+}
+
 
 GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge)
 {
@@ -367,6 +481,7 @@ GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge)
                         else
                         {
                             quit = true;
+                            fadeOut(renderer, 1000); // 1000ms = 1 giây
                         }
                         break;
                 }
@@ -392,9 +507,28 @@ GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge)
         SDL_DestroyTexture(titleTexture);
 
         // Menu các chế độ chơi
-        SDL_Surface* text1 = TTF_RenderText_Solid(font, "Player vs Player", (selected == 0) ? selectedColor : textColor);
-        SDL_Surface* text2 = TTF_RenderText_Solid(font, "Player vs Computer", (selected == 1) ? selectedColor : textColor);
-        SDL_Surface* instructionText = TTF_RenderText_Solid(font, "Instruction", (selected == 2) ? selectedColor : textColor);
+        SDL_Surface* text1 = nullptr;
+        if (selected == 0) {
+            text1 = TTF_RenderText_Solid(fontLarge, "Player vs Player", selectedColor);
+        } else {
+            text1 = TTF_RenderText_Solid(font, "Player vs Player", textColor);
+}
+
+        SDL_Surface* text2 = nullptr;
+        if (selected == 1) {
+            text2 = TTF_RenderText_Solid(fontLarge, "Player vs Computer", selectedColor);
+        } else {
+            text2 = TTF_RenderText_Solid(font, "Player vs Computer", textColor);
+        }
+
+        SDL_Surface* instructionText = nullptr;
+        if (selected == 2) {
+            instructionText = TTF_RenderText_Solid(fontLarge, "Instruction", selectedColor);
+        } else {
+            instructionText = TTF_RenderText_Solid(font, "Instruction", textColor);
+        }
+
+
 
         SDL_Texture* text1Texture = SDL_CreateTextureFromSurface(renderer, text1);
         SDL_Texture* text2Texture = SDL_CreateTextureFromSurface(renderer, text2);
@@ -435,6 +569,20 @@ GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge)
     return (selected == 0) ? PLAYER_VS_PLAYER : PLAYER_VS_COMPUTER;
 }
 
+void spawnPowerUp(PowerUp &p) {
+    p.x = FIELD_X + PLAYER_RADIUS + rand() % (FIELD_WIDTH - 2*PLAYER_RADIUS);
+    p.y = FIELD_Y + PLAYER_RADIUS + rand() % (FIELD_HEIGHT - 2*PLAYER_RADIUS);
+    p.active = true;
+    p.spawnTime = SDL_GetTicks();
+}
+
+bool checkPowerUpCollision(Player &player, PowerUp &p) {
+    if (!p.active) return false;
+    int dx = player.x - p.x;
+    int dy = player.y - p.y;
+    int dist = sqrt(dx*dx + dy*dy);
+    return (dist < PLAYER_RADIUS * 2);
+}
 
 
 int main(int argc, char** argv)
@@ -443,13 +591,18 @@ int main(int argc, char** argv)
     SDL_Init(SDL_INIT_VIDEO);
     SDL_Window *window = SDL_CreateWindow("Tiny Football", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, WINDOW_WIDTH, WINDOW_HEIGHT, SDL_WINDOW_SHOWN);
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
-    // bật chế độ vẽ trong suốt (alpha blending)
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-    Player player1 = {WINDOW_WIDTH / 4, WINDOW_HEIGHT / 2, 0, 0, 4, {232,109,82,255}, false, 0};
-    Player player2 = {WINDOW_WIDTH * 3 / 4, WINDOW_HEIGHT / 2, 0, 0, 4, {85,137,227,255}, false, 0};
+
+    Player player1 = {WINDOW_WIDTH / 4, WINDOW_HEIGHT / 2, 0, 0, 4, {220,20,60,255}, false, false, 0, 0, 0};  // đỏ tươi
+    Player player2 = {WINDOW_WIDTH * 3 / 4, WINDOW_HEIGHT / 2, 0, 0, 4, {30,144,255,255}, false, false, 0, 0, 0}; // xanh dương đậm
+
+
+
 
     Player ball = {WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2, 0, 0, 2, {255, 255, 255, 255}};
+
+    PowerUp speedBoost = {0, 0, false, 0, 8000}; // tồn tại 8 giây nếu không ai ăn
+    Uint32 lastSpawn = 0;
 
     // Khởi tạo SDL_ttf
     if (TTF_Init() == -1) 
@@ -474,6 +627,10 @@ int main(int argc, char** argv)
 
     bool isRunning = true,  paused = false;
     int player2Score =0, player1Score = 0;
+    // ================= Thêm biến hiệu ứng ghi bàn =================
+    bool showGoalText = false;
+    Uint32 goalStartTime = 0;
+    std::string goalMessage = "";
 
     Uint32 gameDuration = 60;
 
@@ -543,6 +700,9 @@ int main(int argc, char** argv)
         if (checkGoal(goal1, ball)) 
         {
             player2Score++;
+            showGoalText = true;
+            goalStartTime = SDL_GetTicks();
+            goalMessage = "GOAL! Player 2";
             // Thiết lập lại bóng
             ball.x = WINDOW_WIDTH / 2;
             ball.y = WINDOW_HEIGHT / 2;
@@ -557,6 +717,10 @@ int main(int argc, char** argv)
         if (checkGoal(goal2, ball)) 
         {
             player1Score++;
+            // Thêm hiệu ứng GOAL!
+            showGoalText = true;
+            goalStartTime = SDL_GetTicks();
+            goalMessage = "GOAL! Player 1";
             // Thiết lập lại bóng
             ball.x = WINDOW_WIDTH / 2;
             ball.y = WINDOW_HEIGHT / 2;
@@ -569,44 +733,66 @@ int main(int argc, char** argv)
             player2.y = WINDOW_HEIGHT / 2;
         }
 
-        // // Hồi stamina
-        // if (player1.stamina < 100) player1.stamina++;
-        // if (player2.stamina < 100) player2.stamina++;
+        // Spawn power-up mỗi 10 giây nếu chưa có
+        if (!speedBoost.active && SDL_GetTicks() - lastSpawn > 10000) {
+            spawnPowerUp(speedBoost);
+            lastSpawn = SDL_GetTicks();
+        }
 
-        // // Boost tốn stamina
-        // if (keys[SDL_SCANCODE_X] && player1.stamina > 0) {
-        //     player1.stamina -= 2;
-        // }
-        // if (gameMode == PLAYER_VS_PLAYER && keys[SDL_SCANCODE_RSHIFT] && player2.stamina > 0) {
-        //     player2.stamina -= 2;
-        // }
+        // Nếu có power-up trên sân
+        if (speedBoost.active) {
+            // Nếu hết hạn thì biến mất
+            if (SDL_GetTicks() - speedBoost.spawnTime > speedBoost.duration) {
+                speedBoost.active = false;
+            } else {
+                // Kiểm tra player ăn
+                if (checkPowerUpCollision(player1, speedBoost)) {
+                    if (!player1.boosted) {
+                        player1.speed *= 2;
+                    }
+                    player1.boosted = true;
+                    player1.boostStartTime = SDL_GetTicks();  // reset lại thời gian
+                    speedBoost.active = false;
+                }
 
-        // auto drawStamina = [&](int x, int y, int stamina, SDL_Color color){
-        //     SDL_Rect bg = {x, y, 100, 10};
-        //     SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
-        //     SDL_RenderFillRect(renderer, &bg);
-
-        //     SDL_Rect bar = {x, y, stamina, 10};
-        //     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
-        //     SDL_RenderFillRect(renderer, &bar);
-        // };
-
-        // // Vẽ stamina cho Chile (trái) và Maroc (phải)
-        // drawStamina(50, 70, player1.stamina, player1.color);
-        // drawStamina(WINDOW_WIDTH-150, 70, player2.stamina, player2.color);
-
-
-        
+                if (checkPowerUpCollision(player2, speedBoost)) {
+                    if (!player2.boosted) {
+                        player2.speed *= 2;
+                    }
+                    player2.boosted = true;
+                    player2.boostStartTime = SDL_GetTicks();  // reset lại thời gian
+                    speedBoost.active = false;
+                }
+            }
+        }
+    
         SDL_RenderClear(renderer);
 
         // Vẽ sân bóng
         SDL_SetRenderDrawColor(renderer, 255,255,255,255);
         SDL_Rect field_border = {FIELD_X-3, FIELD_Y-3, FIELD_WIDTH+6, FIELD_HEIGHT+6};
         SDL_RenderFillRect(renderer, &field_border);
+    // Nếu đang có hiệu ứng GOAL, cho nền nhấp nháy
+    if (showGoalText && SDL_GetTicks() - goalStartTime < 2000) {
+        int flash = ((SDL_GetTicks() / 200) % 2) * 80; // đổi màu 5 lần/giây
+        SDL_SetRenderDrawColor(renderer,
+            min(255, 151 + flash),
+            min(255, 180 + flash),
+            min(255, 145 + flash),
+            255);
+    // } else {
+    //     SDL_SetRenderDrawColor(renderer, 151,180,145,255);
+    }
 
-        SDL_SetRenderDrawColor(renderer, 151,180,145,255);
-        SDL_Rect field = {FIELD_X, FIELD_Y, FIELD_WIDTH, FIELD_HEIGHT};
-        SDL_RenderFillRect(renderer, &field);
+    // SDL_Rect field = {FIELD_X, FIELD_Y, FIELD_WIDTH, FIELD_HEIGHT};
+    // SDL_RenderFillRect(renderer, &field);
+// Vẽ sân với 2 màu xanh xen kẽ (giống sân thật)
+for (int i = 0; i < FIELD_WIDTH; i += 100) {
+    SDL_Color c = (i/100 % 2 == 0) ? SDL_Color{87,163,67,255} : SDL_Color{67,143,47,255};
+    SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
+    SDL_Rect stripe = {FIELD_X + i, FIELD_Y, 100, FIELD_HEIGHT};
+    SDL_RenderFillRect(renderer, &stripe);
+}
 
         // đường giữa sân
         SDL_SetRenderDrawColor(renderer, 255,255,255,255);
@@ -621,15 +807,20 @@ int main(int argc, char** argv)
             }
         }
 
-    SDL_SetRenderDrawColor(renderer, 255,255,255,255);
+        SDL_SetRenderDrawColor(renderer, 255,255,255,255);
 
-    // penalty box bên trái
-    SDL_Rect leftBox = {FIELD_X, FIELD_Y + FIELD_HEIGHT/2 - 100, 150, 200};
-    SDL_RenderDrawRect(renderer, &leftBox);
+        // penalty box bên trái
+        SDL_Rect leftBox = {FIELD_X, FIELD_Y + FIELD_HEIGHT/2 - 100, 150, 200};
+        SDL_RenderDrawRect(renderer, &leftBox);
 
-    // penalty box bên phải
-    SDL_Rect rightBox = {FIELD_X + FIELD_WIDTH - 150, FIELD_Y + FIELD_HEIGHT/2 - 100, 150, 200};
-    SDL_RenderDrawRect(renderer, &rightBox);
+        // penalty box bên phải
+        SDL_Rect rightBox = {FIELD_X + FIELD_WIDTH - 150, FIELD_Y + FIELD_HEIGHT/2 - 100, 150, 200};
+        SDL_RenderDrawRect(renderer, &rightBox);
+
+        if (speedBoost.active) {
+        SDL_SetRenderDrawColor(renderer, 255, 223, 0, 255); // vàng
+        drawCircle(renderer, speedBoost.x, speedBoost.y, PLAYER_RADIUS/2);
+}
 
 
 
@@ -647,53 +838,11 @@ int main(int argc, char** argv)
 
         // Create a string with the scores
         char score_text[50];
-        sprintf(score_text, "Chile (red): %d - %s: %d", player1Score, (gameMode == PLAYER_VS_PLAYER) ? "maroc(blue)" : "maroc(blue,Com)", player2Score);
-
-// SDL_Color red = {232,109,82,255};
-// SDL_Color blue = {85,137,227,255};
-// SDL_Color black = {0,0,0,255};
-
-// // Chile
-// string chileText = "Chile: " + to_string(player1Score);
-// SDL_Surface* chileSurface = TTF_RenderText_Solid(font, chileText.c_str(), red);
-// SDL_Texture* chileTex = SDL_CreateTextureFromSurface(renderer, chileSurface);
-
-// // dấu "-"
-// SDL_Surface* dashSurface = TTF_RenderText_Solid(font, " - ", black);
-// SDL_Texture* dashTex = SDL_CreateTextureFromSurface(renderer, dashSurface);
-
-// // Maroc
-// string marocLabel = (gameMode == PLAYER_VS_PLAYER) ? "Maroc: " : "Maroc (COM): ";
-// string marocText = marocLabel + to_string(player2Score);
-// SDL_Surface* marocSurface = TTF_RenderText_Solid(font, marocText.c_str(), blue);
-// SDL_Texture* marocTex = SDL_CreateTextureFromSurface(renderer, marocSurface);
-
-// // Tính vị trí ghép ngang
-// int totalWidth = chileSurface->w + dashSurface->w + marocSurface->w;
-// int posX = WINDOW_WIDTH/2 - totalWidth/2;
-// int posY = 30;
-
-// // Render từng phần
-// SDL_Rect chileRect = {posX, posY, chileSurface->w, chileSurface->h};
-// SDL_RenderCopy(renderer, chileTex, NULL, &chileRect);
-
-// SDL_Rect dashRect = {posX + chileSurface->w, posY, dashSurface->w, dashSurface->h};
-// SDL_RenderCopy(renderer, dashTex, NULL, &dashRect);
-
-// SDL_Rect marocRect = {posX + chileSurface->w + dashSurface->w, posY, marocSurface->w, marocSurface->h};
-// SDL_RenderCopy(renderer, marocTex, NULL, &marocRect);
-
-// // Free
-// SDL_FreeSurface(chileSurface);
-// SDL_FreeSurface(dashSurface);
-// SDL_FreeSurface(marocSurface);
-// SDL_DestroyTexture(chileTex);
-// SDL_DestroyTexture(dashTex);
-// SDL_DestroyTexture(marocTex);
+        sprintf(score_text, "Chile : %d - %s: %d", player1Score, (gameMode == PLAYER_VS_PLAYER) ? "maroc" : "maroc(Com)", player2Score);
 
 
         // Render the text to a surface
-        SDL_Color textColor = {0, 0, 0, 255};
+        SDL_Color textColor = {255, 255, 255, 255};
         SDL_Surface* textSurface = TTF_RenderText_Solid(font, score_text, textColor);
 
         SDL_Texture* text = SDL_CreateTextureFromSurface(renderer, textSurface);
@@ -701,8 +850,30 @@ int main(int argc, char** argv)
         int text_height = textSurface->h;
         SDL_FreeSurface(textSurface);
 
-        // Vị trí bảng điểm
-        SDL_Rect textRect = {WINDOW_WIDTH / 2 - text_width / 2, 30, text_width, text_height};
+// Vị trí bảng điểm
+SDL_Rect textRect = {WINDOW_WIDTH / 2 - text_width / 2, 30, text_width, text_height};
+
+// Nền đen mờ
+SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
+SDL_Rect bgRect = {textRect.x - 10, textRect.y - 5, textRect.w + 20, textRect.h + 10};
+SDL_RenderFillRect(renderer, &bgRect);
+
+// Viền trắng
+SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+SDL_RenderDrawRect(renderer, &bgRect);
+
+// Chữ trắng
+textColor = {255, 255, 255, 255};
+textSurface = TTF_RenderText_Solid(font, score_text, textColor);
+// SDL_Texture* text = SDL_CreateTextureFromSurface(renderer, textSurface);
+SDL_FreeSurface(textSurface);
+
+// Vẽ chữ đè lên nền
+SDL_RenderCopy(renderer, text, NULL, &textRect);
+SDL_DestroyTexture(text);
+
+
+
 
         // Render the text
         SDL_RenderCopy(renderer, text, NULL, &textRect);
@@ -714,10 +885,17 @@ int main(int argc, char** argv)
         Uint32 elapsed = (now - start) / 1000;
 
         // Thời gian còn lại
-        Uint32 remaining = gameDuration - elapsed;
+        Uint32 remaining = (gameDuration > elapsed) ? (gameDuration - elapsed) : 0;
 
-        // Convert the remaining time to a string
-        string timerText = "Time remaining: " + std::to_string(remaining) + " seconds";
+        // Chuyển thành phút:giây
+        Uint32 minutes = remaining / 60;
+        Uint32 seconds = remaining % 60;
+
+        char buffer[20];
+        sprintf(buffer, "%02d:%02d", minutes, seconds);
+
+        string timerText = "⏱ " + string(buffer);
+
 
         // Render the timer text
         SDL_Surface* surfaceMessage = TTF_RenderText_Solid(font, timerText.c_str(), textColor);
@@ -728,6 +906,22 @@ int main(int argc, char** argv)
         Message_rect.y = 5; // controls the rect's y coordinte
         Message_rect.w = 200; // controls the width of the rect
         Message_rect.h = 30; // controls the height of the rect
+
+        // Nền đen mờ cho timer
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
+        SDL_Rect timerBg = {Message_rect.x - 5, Message_rect.y - 2, Message_rect.w + 10, Message_rect.h + 4};
+        SDL_RenderFillRect(renderer, &timerBg);
+
+        // Viền trắng
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        SDL_RenderDrawRect(renderer, &timerBg);
+
+        // Render chữ timer (vàng gold cho nổi)
+        SDL_Color timerColor = {255, 215, 0, 255};
+        SDL_FreeSurface(surfaceMessage); // free cũ trước khi vẽ lại
+        surfaceMessage = TTF_RenderText_Solid(font, timerText.c_str(), timerColor);
+        Message = SDL_CreateTextureFromSurface(renderer, surfaceMessage);
+        SDL_RenderCopy(renderer, Message, NULL, &Message_rect);
 
         // Render the message to the window
         SDL_RenderCopy(renderer, Message, NULL, &Message_rect);
@@ -753,13 +947,35 @@ int main(int argc, char** argv)
             }
 
             // Hiển thị kết quả
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,
-                                    "Game Over",
-                                    message.c_str(),
-                                    NULL);
+            showEndScreen(renderer, largefont, player1Score, player2Score, gameMode);
+
         
         }
 
+        // ================= Hiển thị hiệu ứng GOAL! =================
+        if (showGoalText) {
+            Uint32 now = SDL_GetTicks();
+            if (now - goalStartTime < 2000) { // hiển thị 2 giây
+                SDL_Color goalColor = {255, 215, 0, 255}; // vàng gold
+                SDL_Surface* goalSurface = TTF_RenderText_Solid(largefont, goalMessage.c_str(), goalColor);
+                SDL_Texture* goalTex = SDL_CreateTextureFromSurface(renderer, goalSurface);
+
+                SDL_Rect goalRect = {
+                    WINDOW_WIDTH / 2 - goalSurface->w / 2,
+                    WINDOW_HEIGHT / 2 - goalSurface->h / 2,
+                    goalSurface->w, goalSurface->h
+                };
+
+                SDL_RenderCopy(renderer, goalTex, NULL, &goalRect);
+
+                SDL_FreeSurface(goalSurface);
+                SDL_DestroyTexture(goalTex);
+            } else {
+                showGoalText = false; // tắt sau 2 giây
+            }
+        }
+
+        
         SDL_RenderPresent(renderer);
 
         // Don't forget to destroy the texture
