@@ -34,6 +34,10 @@ SDL_Rect goal2 = {FIELD_X + FIELD_WIDTH - GOAL_WIDTH + 20, FIELD_Y + GOAL_Y, GOA
 Uint32 frameStart;
 int frameTime;
 
+bool controlAlly1 = false;
+bool controlAlly2 = false;
+
+
 struct Player
 {
     int x, y;
@@ -197,6 +201,36 @@ void fadeOut(SDL_Renderer* renderer, int duration) {
     }
 }
 
+void checkPlayerCollision(Player &p1, Player &p2)
+{
+    float dx = p2.x - p1.x;
+    float dy = p2.y - p1.y;
+    float dist = sqrt(dx * dx + dy * dy);
+    float minDist = PLAYER_RADIUS * 2;
+
+    if (dist < minDist && dist > 0.0f) {
+        float overlap = 0.5f * (minDist - dist);
+
+        // Chuẩn hóa vector hướng
+        float nx = dx / dist;
+        float ny = dy / dist;
+
+        // Đẩy mỗi cầu thủ ra xa nhau một nửa
+        p1.x -= overlap * nx;
+        p1.y -= overlap * ny;
+        p2.x += overlap * nx;
+        p2.y += overlap * ny;
+
+        // Phản lực nhẹ (làm cho cảm giác “bật” ra)
+        float push = 0.4f;
+        p1.dx -= nx * push;
+        p1.dy -= ny * push;
+        p2.dx += nx * push;
+        p2.dy += ny * push;
+    }
+}
+
+
 void drawCircle(SDL_Renderer *renderer, int centerX, int centerY, int radius) 
 {
     for (int w = 0; w < radius * 2; w++) 
@@ -301,8 +335,13 @@ void moveComputer(Player &computer, Player &ball, const Uint8 *keys)
     } 
 }
 
-void drawPlayer(SDL_Renderer *renderer, Player &player)
+void drawPlayer(SDL_Renderer *renderer, Player &player, bool isControlled=false)
 {
+        if (isControlled) {
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        drawCircle(renderer, player.x, player.y, PLAYER_RADIUS + 8);
+    }
+
     if (player.boosted) {
         SDL_SetRenderDrawColor(renderer, 255, 215, 0, 200); // vàng gold
         drawCircle(renderer, player.x, player.y, PLAYER_RADIUS + 6);
@@ -359,25 +398,31 @@ bool checkGoal(SDL_Rect &goal, Player &ball)
     return false;
 }
 
-void showEndScreen(SDL_Renderer* renderer, TTF_Font* fontLarge,
-                   int player1Score, int player2Score, GameMode gameMode) {
+enum EndResult { END_QUIT, END_RESTART, END_MENU };
+
+EndResult showEndScreen(SDL_Renderer* renderer, TTF_Font* fontLarge,
+                        int player1Score, int player2Score, GameMode gameMode) {
     bool endRunning = true;
     SDL_Event event;
     std::string message;
 
     if (player1Score > player2Score) message = "Player 1 - Satij Wins!";
-    else if (player2Score > player1Score) {
-        message = (gameMode == PLAYER_VS_PLAYER) ? "Player 2 - Kim Wins!" : "Computer Wins!";
-    } else message = "It's a Draw - Let's enjoy football!";
+    else if (player2Score > player1Score)
+        message = (gameMode == PLAYER_VS_PLAYER) ? "Player 2 - Kim Wins!" : "Computer - Kim Wins!";
+    else message = "It's a Draw! Let's enjoy football";
 
     while (endRunning) {
         while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_QUIT) endRunning = false;
+            if (event.type == SDL_QUIT) return END_QUIT;
+
             if (event.type == SDL_KEYDOWN) {
-                if (event.key.keysym.sym == SDLK_q) endRunning = false;
+                if (event.key.keysym.sym == SDLK_q) return END_QUIT;
+                if (event.key.keysym.sym == SDLK_r) return END_RESTART;
+                if (event.key.keysym.sym == SDLK_m) return END_MENU;
             }
         }
 
+        // Nền
         SDL_SetRenderDrawColor(renderer, 50, 50, 50, 255);
         SDL_RenderClear(renderer);
 
@@ -385,19 +430,41 @@ void showEndScreen(SDL_Renderer* renderer, TTF_Font* fontLarge,
         SDL_Surface* surface = TTF_RenderText_Solid(fontLarge, message.c_str(), textColor);
         if (surface) {
             SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surface);
-            SDL_Rect rect = {WINDOW_WIDTH/2 - surface->w/2, WINDOW_HEIGHT/2 - surface->h/2,
+            SDL_Rect rect = {WINDOW_WIDTH / 2 - surface->w / 2, WINDOW_HEIGHT / 2 - surface->h / 2 - 80,
                              surface->w, surface->h};
             SDL_FreeSurface(surface);
-            if (tex) {
-                SDL_RenderCopy(renderer, tex, NULL, &rect);
-                SDL_DestroyTexture(tex);
+            SDL_RenderCopy(renderer, tex, NULL, &rect);
+            SDL_DestroyTexture(tex);
+        }
+
+        // Hiển thị hướng dẫn
+        SDL_Color infoColor = {255, 255, 255, 255};
+        const char* infoLines[] = {
+            "[R]  Play Again",
+            "[M]  Back to Menu",
+            "[Q]  Quit Game"
+        };
+
+        int y = WINDOW_HEIGHT / 2 + 20;
+        for (int i = 0; i < 3; i++) {
+            SDL_Surface* infoSurface = TTF_RenderText_Solid(fontLarge, infoLines[i], infoColor);
+            if (infoSurface) {
+                SDL_Texture* infoTex = SDL_CreateTextureFromSurface(renderer, infoSurface);
+                SDL_Rect infoRect = {WINDOW_WIDTH / 2 - infoSurface->w / 2, y, infoSurface->w, infoSurface->h};
+                SDL_FreeSurface(infoSurface);
+                SDL_RenderCopy(renderer, infoTex, NULL, &infoRect);
+                SDL_DestroyTexture(infoTex);
             }
+            y += 60;
         }
 
         SDL_RenderPresent(renderer);
         SDL_Delay(16);
     }
+
+    return END_QUIT;
 }
+
 
 GameMode showMenu(SDL_Renderer *renderer, TTF_Font *font, TTF_Font *fontLarge) {
     bool quit = false;
@@ -579,24 +646,28 @@ int main(int argc, char** argv)
 
     Player ball = {WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2, 0, 0, 2, {255, 255, 255, 255}};
 
-    // Đồng đội random đứng yên cho player1
-    Player ally1 = {
-        FIELD_X + rand() % (FIELD_WIDTH/2), 
-        FIELD_Y + rand() % FIELD_HEIGHT,
-        0,0,0, 
-        {220,20,60,255}, // cùng màu player1
-        false,false,0,0,0
-    };
+// Đồng đội random đứng yên cho player1
+Player ally1 = {
+    FIELD_X + rand() % (FIELD_WIDTH / 2),
+    FIELD_Y + rand() % FIELD_HEIGHT,
+    0, 0, 4.0f,                  // tốc độ giống player1
+    {220, 20, 60, 255},          // cùng màu với player1
+    false, false, 0, 0, 0
+};
 
-    // Đồng đội random đứng yên cho player2
-    Player ally2 = {
-        FIELD_X + FIELD_WIDTH/2 + rand() % (FIELD_WIDTH/2), 
-        FIELD_Y + rand() % FIELD_HEIGHT,
-        0,0,0, 
-        {30,144,255,255}, // cùng màu player2
-        false,false,0,0,0
-    };
+// Đồng đội random đứng yên cho player2
+Player ally2 = {
+    FIELD_X + FIELD_WIDTH / 2 + rand() % (FIELD_WIDTH / 2),
+    FIELD_Y + rand() % FIELD_HEIGHT,
+    0, 0, 4.0f,                  // tốc độ giống player2
+    {30, 144, 255, 255},         // cùng màu với player2
+    false, false, 0, 0, 0
+};
 
+
+    // Ai đang được điều khiển
+    Player* ctrl1 = &player1;
+    Player* ctrl2 = &player2;
 
 
     PowerUp speedBoost = {0, 0, false, 0, 8000};
@@ -638,14 +709,26 @@ int main(int argc, char** argv)
         frameStart = SDL_GetTicks();
 
         SDL_Event event;
-        while (SDL_PollEvent(&event)) 
-        {
-            if (event.type == SDL_QUIT) 
-            {
-                isRunning = false;
-            }
-            if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) paused = !paused;
+while (SDL_PollEvent(&event)) 
+{
+    if (event.type == SDL_QUIT) 
+    {
+        isRunning = false;
+    }
+    else if (event.type == SDL_KEYDOWN) 
+    {
+        if (event.key.keysym.sym == SDLK_ESCAPE) {
+            paused = !paused;
         }
+        if (event.key.keysym.sym == SDLK_TAB) {
+            ctrl1 = (ctrl1 == &player1) ? &ally1 : &player1;
+        }
+        if (event.key.keysym.sym == SDLK_RCTRL && gameMode == PLAYER_VS_PLAYER) {
+            ctrl2 = (ctrl2 == &player2) ? &ally2 : &player2;
+        }
+    }
+}
+
 
         if (paused) {
             SDL_Color textColor = {255,255,255,255};
@@ -668,12 +751,17 @@ int main(int argc, char** argv)
         }
 
         const Uint8 *keys = SDL_GetKeyboardState(NULL);
-        movePlayer1(player1, player2, keys);
+        // Di chuyển dựa trên cầu thủ đang được chọn điều khiển
+        movePlayer1(*ctrl1, *ctrl2, keys);
+
         if (gameMode == PLAYER_VS_PLAYER) {
-            movePlayer2(player2, player1, keys);
+            movePlayer2(*ctrl2, *ctrl1, keys);
         } else {
             moveComputer(player2, ball, keys);
         }
+
+
+
         moveBall(ball);
 
 // Reset boost nếu hết thời gian
@@ -710,27 +798,29 @@ if (player2.boosted && SDL_GetTicks() - player2.boostStartTime > 5000) {
             ball.dx = ball.speed * dx / distance;
             ball.dy = ball.speed * dy / distance;
         }
-// Va chạm bóng với ally1
-if (checkCollision(ally1, ball)) {
-    int dx = ball.x - ally1.x;
-    int dy = ball.y - ally1.y;
-    int distance = sqrt(dx*dx + dy*dy);
-    if (distance == 0) { dx = 1; dy = 0; distance = 1; }
 
-    ball.dx = ball.speed * dx / distance;
-    ball.dy = ball.speed * dy / distance;
-}
+                if (checkCollision(ally1, ball)) 
+        {
+            int dx = ball.x - ally1.x;
+            int dy = ball.y - ally1.y;
+            int distance = sqrt(dx*dx + dy*dy);
+            if (distance == 0) { dx = 1; dy = 0; distance = 1; }
 
-// Va chạm bóng với ally2 (nếu có)
-if (gameMode == PLAYER_VS_PLAYER && checkCollision(ally2, ball)) {
-    int dx = ball.x - ally2.x;
-    int dy = ball.y - ally2.y;
-    int distance = sqrt(dx*dx + dy*dy);
-    if (distance == 0) { dx = 1; dy = 0; distance = 1; }
+            ball.dx = ball.speed * dx / distance;
+            ball.dy = ball.speed * dy / distance;
+        }
 
-    ball.dx = ball.speed * dx / distance;
-    ball.dy = ball.speed * dy / distance;
-}
+                if (gameMode == PLAYER_VS_PLAYER && checkCollision(ally2, ball)) 
+        {
+            int dx = ball.x - ally2.x;
+            int dy = ball.y - ally2.y;
+            int distance = sqrt(dx*dx + dy*dy);
+            if (distance == 0) { dx = 1; dy = 0; distance = 1; }
+
+            ball.dx = ball.speed * dx / distance;
+            ball.dy = ball.speed * dy / distance;
+        }
+
 
 
         if (checkGoal(goal1, ball)) 
@@ -773,25 +863,69 @@ if (gameMode == PLAYER_VS_PLAYER && checkCollision(ally2, ball)) {
             if (SDL_GetTicks() - speedBoost.spawnTime > speedBoost.duration) {
                 speedBoost.active = false;
             } else {
-                if (checkPowerUpCollision(player1, speedBoost)) {
-                    if (!player1.boosted) {
-                        player1.speed *= 2;
-                    }
-                    player1.boosted = true;
-                    player1.boostStartTime = SDL_GetTicks();
-                    speedBoost.active = false;
-                }
+if (speedBoost.active) {
+    // hết thời gian tồn tại thì biến mất
+    if (SDL_GetTicks() - speedBoost.spawnTime > speedBoost.duration) {
+        speedBoost.active = false;
+    } else {
+        // Player 1 ăn PU
+        if (checkPowerUpCollision(player1, speedBoost)) {
+            if (!player1.boosted) player1.speed *= 2;
+            player1.boosted = true;
+            player1.boostStartTime = SDL_GetTicks();
+            speedBoost.active = false;
+        }
 
-                if (checkPowerUpCollision(player2, speedBoost)) {
-                    if (!player2.boosted) {
-                        player2.speed *= 2;
-                    }
-                    player2.boosted = true;
-                    player2.boostStartTime = SDL_GetTicks();
-                    speedBoost.active = false;
-                }
+        // Ally 1 ăn PU (PvP hoặc PvC)
+        if (checkPowerUpCollision(ally1, speedBoost)) {
+            if (!ally1.boosted) ally1.speed *= 2;
+            ally1.boosted = true;
+            ally1.boostStartTime = SDL_GetTicks();
+            speedBoost.active = false;
+        }
+
+        // Player 2 ăn PU
+        if (checkPowerUpCollision(player2, speedBoost)) {
+            if (!player2.boosted) player2.speed *= 2;
+            player2.boosted = true;
+            player2.boostStartTime = SDL_GetTicks();
+            speedBoost.active = false;
+        }
+
+        // Ally 2 ăn PU (chỉ PvP)
+        if (gameMode == PLAYER_VS_PLAYER && checkPowerUpCollision(ally2, speedBoost)) {
+            if (!ally2.boosted) ally2.speed *= 2;
+            ally2.boosted = true;
+            ally2.boostStartTime = SDL_GetTicks();
+            speedBoost.active = false;
+        }
+    }
+}
+
             }
         }
+
+auto checkBoostReset = [](Player &p) {
+    if (p.boosted && SDL_GetTicks() - p.boostStartTime > 5000) {
+        p.speed /= 2;
+        p.boosted = false;
+        p.boostCooldown = SDL_GetTicks() + 5000;
+    }
+};
+
+checkBoostReset(player1);
+checkBoostReset(ally1);
+checkBoostReset(player2);
+checkBoostReset(ally2);
+
+
+checkPlayerCollision(player1, player2);
+checkPlayerCollision(player1, ally2);
+checkPlayerCollision(ally1, player2);
+checkPlayerCollision(ally1, ally2);
+checkPlayerCollision(player1, ally1);
+checkPlayerCollision(player2, ally2);
+
 
         SDL_RenderClear(renderer);
 
@@ -840,13 +974,13 @@ if (gameMode == PLAYER_VS_PLAYER && checkCollision(ally2, ball)) {
             drawCircle(renderer, speedBoost.x, speedBoost.y, PLAYER_RADIUS/2);
         }
 
-        drawPlayer(renderer, player1);
-        drawPlayer(renderer, player2);
+        drawPlayer(renderer, player1, ctrl1 == &player1);
+        drawPlayer(renderer, ally1,   ctrl1 == &ally1);
         if (gameMode == PLAYER_VS_PLAYER) {
-    drawPlayer(renderer, ally1);
-    drawPlayer(renderer, ally2);
+    drawPlayer(renderer, player2, ctrl2 == &player2);
+    drawPlayer(renderer, ally2,   ctrl2 == &ally2);
 } else {
-    drawPlayer(renderer, ally1);
+    drawPlayer(renderer, player2); // AI player
 }
 
 
@@ -903,12 +1037,33 @@ if (gameMode == PLAYER_VS_PLAYER && checkCollision(ally2, ball)) {
                 SDL_DestroyTexture(timerTex);
             }
         }
+if (remaining <= 0)
+{
+    EndResult result = showEndScreen(renderer, largefont, player1Score, player2Score, gameMode);
 
-        if (remaining <= 0)
-        {
-            isRunning = false;
-            showEndScreen(renderer, largefont, player1Score, player2Score, gameMode);
-        }
+    if (result == END_RESTART) {
+        // Reset lại game
+        player1Score = player2Score = 0;
+        player1.x = WINDOW_WIDTH / 4;  player1.y = WINDOW_HEIGHT / 2;
+        player2.x = WINDOW_WIDTH * 3 / 4; player2.y = WINDOW_HEIGHT / 2;
+        ball.x = WINDOW_WIDTH / 2; ball.y = WINDOW_HEIGHT / 2;
+        ball.dx = ball.dy = 0;
+        start = SDL_GetTicks();
+        continue; // bắt đầu lại vòng lặp chính
+    }
+    else if (result == END_MENU) {
+        gameMode = showMenu(renderer, font, largefont);
+        player1Score = player2Score = 0;
+        ball.x = WINDOW_WIDTH / 2; ball.y = WINDOW_HEIGHT / 2;
+        ball.dx = ball.dy = 0;
+        start = SDL_GetTicks();
+        continue;
+    }
+    else if (result == END_QUIT) {
+        isRunning = false;
+    }
+}
+
 
         if (showGoalText) {
             Uint32 now2 = SDL_GetTicks();
